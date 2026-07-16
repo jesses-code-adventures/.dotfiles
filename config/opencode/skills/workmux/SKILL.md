@@ -30,6 +30,10 @@ context you already have. The worktree agent does all the work.
 
 ## Commands
 
+### Create a worktree from an issue
+
+If the repo uses github issues and `handle-issue` is in the PATH, you can use `handle-issue <issue-number> --workmux` to create a worktree & PR from the issue. This is the preferred method for creating worktrees from issues.
+
 ### Create a worktree
 
 ```bash
