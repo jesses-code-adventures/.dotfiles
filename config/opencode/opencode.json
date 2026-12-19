@@ -27,6 +27,15 @@
         "headers": {
           "Authorization": "Bearer {env:PAPI_ADMIN_MCP_API_KEY}"
         }
+      },
+      "cronometer": {
+        "type": "local",
+        "command": ["uvx", "cronometer-api-mcp"],
+        "environment": {
+          "CRONOMETER_USERNAME": "{env:CRONOMETER_USERNAME}",
+          "CRONOMETER_PASSWORD": "{env:CRONOMETER_PASSWORD}",
+          "CRONOMETER_ACCOUNT_TZ": "Australia/Sydney"
+        }
       }
     }
   },

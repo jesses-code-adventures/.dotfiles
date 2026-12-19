@@ -20,6 +20,8 @@ brew install tmux
 brew install neovim
 ## image previews in Neovim's fuzzy finder
 brew install chafa
+## font specimens in Neovim (hb-view)
+brew install harfbuzz
 ## audio playback in Neovim
 brew install ffmpeg
 ## web browser
