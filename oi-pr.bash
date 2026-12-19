@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-for cmd in gh jq fzf opencode git workmux; do
+for cmd in gh jq fzf; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "error: required command not found: $cmd" >&2
     exit 1
@@ -28,11 +28,8 @@ if [ -z "${selection:-}" ]; then
 fi
 
 issue_number="$(printf '%s' "$selection" | cut -f1 | tr -d '#')"
-issue_title="$(printf '%s' "$selection" | cut -f2)"
-issue_url="$(printf '%s' "$selection" | cut -f3)"
-issue_body="$(printf '%s' "$issues_json" | jq -r --argjson n "$issue_number" '.[] | select(.number == $n) | .body')"
 
-current_branch="$(git rev-parse --abbrev-ref HEAD)"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 prompt="You are generating git and pull request metadata for a GitHub issue.
 Return ONLY valid JSON with exactly these string fields:
@@ -141,57 +138,7 @@ done
 
 use_workmux="false"
 if [ "${selection_key:-enter}" = "ctrl-y" ]; then
-  use_workmux="true"
+  exec "${script_dir}/handle-issue.bash" --workmux "$issue_number"
 fi
 
-git checkout -b "$branch_name"
-
-default_branch="$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')"
-if [ "$(git rev-list --count "${default_branch}..HEAD")" -eq 0 ]; then
-  default_ref="$(gh api "repos/${repo_name_with_owner}/git/ref/heads/${default_branch}")"
-  default_sha="$(printf '%s' "$default_ref" | jq -r '.object.sha')"
-  default_commit="$(gh api "repos/${repo_name_with_owner}/git/commits/${default_sha}")"
-  default_tree_sha="$(printf '%s' "$default_commit" | jq -r '.tree.sha')"
-  remote_start_sha="$(gh api \
-    --method POST \
-    "repos/${repo_name_with_owner}/git/commits" \
-    -f "message=chore: start issue #${issue_number}" \
-    -f "tree=${default_tree_sha}" \
-    -F "parents[]=${default_sha}" \
-    --jq '.sha')"
-  gh api \
-    --method POST \
-    "repos/${repo_name_with_owner}/git/refs" \
-    -f "ref=refs/heads/${branch_name}" \
-    -f "sha=${remote_start_sha}" \
-    >/dev/null
-  git fetch origin "$branch_name"
-  git reset --soft FETCH_HEAD
-else
-  head_sha="$(git rev-parse HEAD)"
-  gh api \
-    --method POST \
-    "repos/${repo_name_with_owner}/git/refs" \
-    -f "ref=refs/heads/${branch_name}" \
-    -f "sha=${head_sha}" \
-    >/dev/null
-fi
-
-tmp_body_file="$(mktemp)"
-trap 'rm -f "$tmp_body_file"' EXIT
-printf '%s\n' "$pr_body" > "$tmp_body_file"
-
-gh issue edit "$issue_number" --add-assignee "@me"
-
-pr_url="$(gh -R "$repo_name_with_owner" pr create --title "$pr_title" --body-file "$tmp_body_file" --assignee "@me" --head "$branch_name")"
-
-if [ "$use_workmux" = "true" ]; then
-  git checkout "$current_branch"
-  workmux add "$branch_name" --open-if-exists
-fi
-
-git push -u origin "$branch_name"
-
-echo "Created branch: $branch_name"
-echo "Created PR: $pr_url"
-echo "Issue assigned: #$issue_number"
+exec "${script_dir}/handle-issue.bash" "$issue_number"
