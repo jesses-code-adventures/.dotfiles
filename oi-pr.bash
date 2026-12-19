@@ -31,6 +31,112 @@ issue_number="$(printf '%s' "$selection" | cut -f1 | tr -d '#')"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+prompt="You are generating git and pull request metadata for a GitHub issue.
+Return ONLY valid JSON with exactly these string fields:
+- branch_name
+- pr_title
+- pr_body
+
+Rules:
+- branch_name: lowercase kebab-case, natural phrase, max 60 chars
+- branch_name must NOT include numbers or the issue number
+- pr_title: concise and actionable, do NOT include the issue number
+- pr_body: short descriptive markdown text with no headings or subheadings
+- pr_body must end with: Closes #${issue_number}
+
+Issue:
+- Number: ${issue_number}
+- Title: ${issue_title}
+- URL: ${issue_url}
+- Current branch: ${current_branch}
+- Body:
+${issue_body}
+"
+
+ai_text="$(opencode run --format json "$prompt" </dev/null | jq -rs '[.[] | select(.type == "text") | .part.text] | join("")')"
+
+# Some models wrap JSON in markdown code fences or add preamble text.
+# Extract the first {...} block by finding the outermost braces.
+ai_json="$(printf '%s' "$ai_text" | python3 -c "
+import sys, re
+text = sys.stdin.read()
+# Find the first { and its matching }
+start = text.find('{')
+if start == -1:
+    sys.exit(1)
+depth = 0
+for i, c in enumerate(text[start:], start):
+    if c == '{': depth += 1
+    elif c == '}':
+        depth -= 1
+        if depth == 0:
+            print(text[start:i+1])
+            sys.exit(0)
+sys.exit(1)
+")" || {
+  echo "error: AI response contained no JSON object. Raw output:" >&2
+  printf '%s\n' "$ai_text" >&2
+  exit 1
+}
+
+generated="$(printf '%s' "$ai_json" | jq -er '.')" || {
+  echo "error: AI response could not be parsed as JSON. Raw output:" >&2
+  printf '%s\n' "$ai_text" >&2
+  exit 1
+}
+
+branch_name="$(printf '%s' "$generated" | jq -r '.branch_name')"
+pr_title="$(printf '%s' "$generated" | jq -r '.pr_title')"
+pr_body="$(printf '%s' "$generated" | jq -r '.pr_body')"
+
+if [ -z "$branch_name" ] || [ "$branch_name" = "null" ]; then
+  echo "error: AI returned empty branch_name" >&2
+  exit 1
+fi
+
+if [[ "$branch_name" =~ [0-9] ]]; then
+  echo "error: AI returned invalid branch_name containing digits: $branch_name" >&2
+  exit 1
+fi
+
+repo_name_with_owner="$(gh repo view --json nameWithOwner --jq '.nameWithOwner')"
+branch_base="$branch_name"
+
+branch_suffix() {
+  local n="$1"
+  local chars="abcdefghijklmnopqrstuvwxyz"
+  local suffix=""
+
+  while [ "$n" -gt 0 ]; do
+    n=$((n - 1))
+    suffix="${chars:$((n % 26)):1}${suffix}"
+    n=$((n / 26))
+  done
+
+  printf '%s' "$suffix"
+}
+
+branch_exists() {
+  local candidate="$1"
+
+  if git show-ref --verify --quiet "refs/heads/${candidate}"; then
+    return 0
+  fi
+
+  if gh api "repos/${repo_name_with_owner}/git/ref/heads/${candidate}" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  return 1
+}
+
+suffix_index=0
+while branch_exists "$branch_name"; do
+  suffix_index=$((suffix_index + 1))
+  branch_name="${branch_base}-$(branch_suffix "$suffix_index")"
+done
+
+use_workmux="false"
 if [ "${selection_key:-enter}" = "ctrl-y" ]; then
   exec "${script_dir}/handle-issue.bash" --workmux "$issue_number"
 fi

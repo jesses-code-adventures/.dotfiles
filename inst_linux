@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DOTFILES_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+link_dotfile() {
+  local source_path=$1
+  local target_path=$2
+  local backup_path="${target_path}.pre-dotfiles"
+
+  mkdir -p "$(dirname "$target_path")"
+  if [ -L "$target_path" ] && [ "$(readlink "$target_path")" = "$source_path" ]; then
+    return
+  fi
+  if [ -e "$target_path" ] || [ -L "$target_path" ]; then
+    if [ -e "$backup_path" ] || [ -L "$backup_path" ]; then
+      echo "Cannot replace $target_path because $backup_path already exists." >&2
+      exit 1
+    fi
+    mv "$target_path" "$backup_path"
+  fi
+  ln -s "$source_path" "$target_path"
+}
+
+mkdir -p "$HOME/.config" "$HOME/.local/bin" "$HOME/.tmux/plugins"
+
+link_dotfile "$DOTFILES_DIR/bashrc" "$HOME/.bashrc"
+link_dotfile "$DOTFILES_DIR/bash_profile" "$HOME/.bash_profile"
+link_dotfile "$DOTFILES_DIR/tmux.conf" "$HOME/.tmux.conf"
+link_dotfile "$DOTFILES_DIR/vimrc" "$HOME/.vimrc"
+link_dotfile "$DOTFILES_DIR/gitmux.conf" "$HOME/.gitmux.conf"
+link_dotfile "$DOTFILES_DIR/gitignore_global" "$HOME/.gitignore_global"
+link_dotfile "$DOTFILES_DIR/gitconfig_rapid" "$HOME/.gitconfig-rapid"
+link_dotfile "$DOTFILES_DIR/tmux_sessionizer.bash" "$HOME/.local/bin/tmux_sessionizer.bash"
+link_dotfile "$DOTFILES_DIR/rex_sessionizer.bash" "$HOME/.local/bin/rex_sessionizer.bash"
+link_dotfile "$DOTFILES_DIR/config/nvim" "$HOME/.config/nvim"
+link_dotfile "$DOTFILES_DIR/config/opencode" "$HOME/.config/opencode"
+link_dotfile "$DOTFILES_DIR/config/tmux" "$HOME/.config/tmux"
+link_dotfile "$DOTFILES_DIR/config/lazygit" "$HOME/.config/lazygit"
+link_dotfile "$DOTFILES_DIR/config/workmux" "$HOME/.config/workmux"
+link_dotfile "$DOTFILES_DIR/config/starship.toml" "$HOME/.config/starship.toml"
+
+chmod +x "$HOME/.local/bin/tmux_sessionizer.bash"
+mkdir -p "$HOME/.config/tmux/sessions"
+git config --global core.excludesfile "$HOME/.gitignore_global"
+git config --global user.name "jesse"
+git config --global user.email "jesse@soundsystems.dev"
+git config --global 'url.git@github.com:lfsgroup/.insteadOf' 'https://github.com/lfsgroup/'
+git config --global 'includeIf.gitdir:/workspace/coding/rapid/.path' "$HOME/.gitconfig-rapid"
+
+if [ ! -e "$HOME/coding" ] && [ -d /workspace/coding ]; then
+  ln -s /workspace/coding "$HOME/coding"
+fi
+
+if ! command -v mise >/dev/null 2>&1; then
+  echo 'mise is required; run the dev-box tool installer first.' >&2
+  exit 1
+fi
+
+mise use --global \
+  delta@latest \
+  eza@latest \
+  lazygit@latest \
+  neovim@latest \
+  starship@latest \
+  workmux@latest
+
+if [ -d /workspace ]; then
+  mkdir -p /workspace/cache/npm /workspace/cache/go-build /workspace/cache/go-mod
+  mise exec -- npm config set cache /workspace/cache/npm --location=user
+  mise exec -- go env -w GOCACHE=/workspace/cache/go-build GOMODCACHE=/workspace/cache/go-mod
+fi
+
+if ! "$HOME/.opencode/bin/opencode2" --version >/dev/null 2>&1; then
+  curl --fail --silent --show-error https://opencode.ai/v2/install \
+    | bash -s -- --no-modify-path
+fi
+mise exec -- go install github.com/arl/gitmux@latest
+
+if [ ! -d "$HOME/.tmux/plugins/tpm/.git" ]; then
+  git clone https://github.com/tmux-plugins/tpm "$HOME/.tmux/plugins/tpm"
+fi
+created_tmux_session=false
+if ! tmux list-sessions >/dev/null 2>&1; then
+  tmux new-session -d -s dotfiles-installer
+  created_tmux_session=true
+fi
+tmux source-file "$HOME/.tmux.conf"
+"$HOME/.tmux/plugins/tpm/bin/install_plugins"
+if [ "$created_tmux_session" = true ]; then
+  tmux kill-session -t dotfiles-installer
+fi
+
+echo 'Linux dotfiles installed. Start a new login shell to load them.'

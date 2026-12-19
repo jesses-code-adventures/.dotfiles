@@ -1,5 +1,7 @@
 export BASH_SILENCE_DEPRECATION_WARNING=1
 export EDITOR=nvim
+export PATH="/opt/homebrew/opt/go@1.25/bin:$PATH"
+export PATH="$HOME/.opencode/bin:$PATH"
 set -o vi
 # export DEFAULT_USER=$USER
 export PS1='\[\033[0;35m\]\W\[\033[00m\] '
@@ -39,11 +41,39 @@ alias gl='git --no-pager log --oneline --graph --decorate --all -n 10'
 alias gmm='git fetch --all --prune && git merge origin/main'
 alias oi='gh issue list --state open --search "-linked:pr no:assignee"'
 alias oip='bash "$HOME/.dotfiles/oi-pr.bash"'
+alias op='bash "$HOME/.dotfiles/oi-pr-existing.bash"'
 alias pipe='gh run list -L 5'
 alias ciw='watch -n 10 pipe'
-alias rp-login='AWS_PROFILE=rp-sandbox aws sso login && AWS_PROFILE=rp-prod aws sso login && AWS_PROFILE=rp-orch aws sso login'
+alias rp-login='aws sso login --sso-session rapid'
+alias stay-awake='caffeinate -dimsu'
+alias enable-clam='sudo pmset -a disablesleep 1'
+alias disable-clam='sudo pmset -a disablesleep 0'
+
+aws-login() {
+    local session profile
+    while read -r session profile; do
+        if AWS_PROFILE="$profile" aws sts get-caller-identity >/dev/null 2>&1; then
+            printf '%s: already authenticated\n' "$session"
+            continue
+        fi
+        printf '%s: authentication required\n' "$session"
+        aws sso login --sso-session "$session" --use-device-code || return
+    done <<'EOF'
+rapid rp-sandbox
+sound-systems sound-systems
+givetel givetel
+EOF
+}
 export OPENCODE_AUTH_PATH="$HOME/.local/share/opencode/auth.json"
-alias ssh-in='./ssh-fzf.bash'
+alias ssh-in='~/.dotfiles/ssh-fzf.bash'
+if fzf_bash=$(fzf --bash 2>/dev/null); then
+  eval "$fzf_bash"
+elif [ -f /usr/share/doc/fzf/examples/key-bindings.bash ]; then
+  source /usr/share/doc/fzf/examples/key-bindings.bash
+fi
+if command -v opencode2 >/dev/null 2>&1; then
+  alias opencode="opencode2"
+fi
 
 test -e "${HOME}/.iterm2_shell_integration.bash" && source "${HOME}/.iterm2_shell_integration.bash"
 alias prs='git fetch --all && gh pr list --json number,createdAt,headRefName,author,title,url | jq -r ".[] | [.number, .createdAt, .headRefName, .title, .author.login, .url] | @csv" | sort -r | column -ts $"," | sed "s/\"//g" | fzf | awk "{printf \$3}" | xargs -I_ git checkout _'
@@ -144,11 +174,12 @@ if [ -f "/opt/homebrew/etc/profile.d/z.sh" ]; then
 	. /opt/homebrew/etc/profile.d/z.sh
 fi
 
-# opencode
-export PATH="$HOME/.opencode/bin:$PATH"
 alias oc='opencode'
+alias codex='codex --yolo'
 
-eval "$(starship init bash)"
+if command -v starship >/dev/null 2>&1; then
+  eval "$(starship init bash)"
+fi
 
 # Turso
 export PATH="$PATH:$HOME/.turso"
@@ -163,4 +194,13 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 
 export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"
-. "$HOME/.cargo/env"
+if [ -f "$HOME/.cargo/env" ]; then
+  . "$HOME/.cargo/env"
+fi
+
+# dev-box-agent-forwarding
+if { [ -z "${SSH_AUTH_SOCK:-}" ] || [ ! -S "$SSH_AUTH_SOCK" ]; } && [ -S "$HOME/.ssh/agent.sock" ]; then
+  export SSH_AUTH_SOCK="$HOME/.ssh/agent.sock"
+fi
+
+export PATH="$HOME/.stripe/bin:$PATH"

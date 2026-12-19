@@ -18,6 +18,10 @@ brew install node
 brew install tmux
 ## neovim
 brew install neovim
+## image previews in Neovim's fuzzy finder
+brew install chafa
+## audio playback in Neovim
+brew install ffmpeg
 ## web browser
 brew install --cask arc
 ## notes
